@@ -69,7 +69,7 @@ The system supports dual-mode execution (CLI and ASGI Web Server) and relies on 
 ```bash
 # Clone the repository
 git clone https://github.com/AmeyaMprojects/swing-screener.git
-cd nifty-swing-screener
+cd swing-screener
 
 # Resolve dependencies
 uv sync
