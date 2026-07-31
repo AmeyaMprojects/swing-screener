@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swing Trade Screener — Multi-Market</title>
+    <meta name="description"
+        content="Swing trading stock screener for Indian and US markets. Scans Nifty 500, S&P 500, Dow Jones, and Nasdaq 100 for opportunities.">
+    <link rel="icon" type="image/svg+xml"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0e1a'/%3E%3Crect x='12' y='28' width='6' height='20' rx='1.5' fill='%2306d6a0'/%3E%3Crect x='24' y='18' width='6' height='26' rx='1.5' fill='%2306d6a0'/%3E%3Crect x='36' y='22' width='6' height='22' rx='1.5' fill='%2306d6a0'/%3E%3Crect x='48' y='12' width='6' height='28' rx='1.5' fill='%2306d6a0'/%3E%3Cpath d='M14 42 L26 32 L38 36 L50 20' stroke='%234cc9f0' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M46 18 L52 18 L52 24' stroke='%234cc9f0' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="/static/tokens.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+    <!-- Hand-built icon sprite — single stroke voice throughout, no emoji-as-icon -->
+    <svg style="display:none" aria-hidden="true">
+        <symbol id="icon-pulse" viewBox="0 0 24 24">
+            <path d="M2 12h4l2-7 4 14 3-9 2 2h5" />
+        </symbol>
+        <symbol id="icon-search" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7" />
+            <path d="M21 21l-4.3-4.3" />
+        </symbol>
+        <symbol id="icon-crosshair" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+        </symbol>
+        <symbol id="icon-trending-up" viewBox="0 0 24 24">
+            <path d="M3 17l6-6 4 4 8-8" />
+            <path d="M15 7h6v6" />
+        </symbol>
+        <symbol id="icon-bar-chart" viewBox="0 0 24 24">
+            <path d="M5 20V10M12 20V4M19 20v-7" />
+        </symbol>
+        <symbol id="icon-shuffle" viewBox="0 0 24 24">
+            <path d="M3 6h3.5L16 18h5M14 6h5v5M3 18h3.5L11 12" />
+        </symbol>
+        <symbol id="icon-refresh" viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 0115-6.7L21 8M21 3v5h-5" />
+            <path d="M21 12a9 9 0 01-15 6.7L3 16M3 21v-5h5" />
+        </symbol>
+        <symbol id="icon-volume" viewBox="0 0 24 24">
+            <path d="M4 9v6h4l5 5V4L8 9H4z" />
+            <path d="M17 8a6 6 0 010 8M20 5a10 10 0 010 14" />
+        </symbol>
+        <symbol id="icon-alert" viewBox="0 0 24 24">
+            <path d="M12 3l10 18H2L12 3z" />
+            <path d="M12 10v4M12 17.5v.01" />
+        </symbol>
+        <symbol id="icon-sliders" viewBox="0 0 24 24">
+            <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h.01" />
+            <circle cx="16" cy="6" r="2" />
+            <circle cx="9" cy="12" r="2" />
+            <circle cx="18" cy="18" r="2" />
+        </symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24">
+            <path d="M12 5v14M5 12h14" />
+        </symbol>
+        <symbol id="icon-x" viewBox="0 0 24 24">
+            <path d="M18 6L6 18M6 6l12 12" />
+        </symbol>
+        <symbol id="icon-check" viewBox="0 0 24 24">
+            <path d="M4 12l6 6L20 6" />
+        </symbol>
+        <symbol id="icon-download" viewBox="0 0 24 24">
+            <path d="M12 3v12M7 10l5 5 5-5" />
+            <path d="M4 19h16" />
+        </symbol>
+        <symbol id="icon-notebook" viewBox="0 0 24 24">
+            <path d="M5 3h13a1 1 0 011 1v16a1 1 0 01-1 1H5a1 1 0 01-1-1V4a1 1 0 011-1z" />
+            <path d="M8 3v18M4 8h2M4 13h2M4 18h2" />
+        </symbol>
+    </svg>
+
+    <div class="app">
+        <!-- Header — N1b canonical bar: wordmark left, functional controls right -->
+        <header class="header">
+            <div class="header-content">
+                <div class="logo">
+                    <svg class="logo-icon icon">
+                        <use href="#icon-pulse"></use>
+                    </svg>
+                    <div>
+                        <h1>SwingScreener</h1>
+                        <p class="tagline">Multi-Market Swing Trade Screener</p>
+                    </div>
+                </div>
+                <div class="header-actions">
+                    <div class="status-badge" id="statusBadge">
+                        <span class="pulse"></span>
+                        <span id="statusText">Ready</span>
+                    </div>
+                    <select class="scope-select" id="scanScope">
+                        <optgroup label="India">
+                            <option value="nifty_50">Nifty 50 · Large Cap · ~30s</option>
+                            <option value="nifty_100">Nifty 100 · Large + Mid · ~1 min</option>
+                            <option value="nifty_200">Nifty 200 · Top 200 · ~2 min</option>
+                            <option value="nifty_500" selected>Nifty 500 · Full Universe · ~5 min</option>
+                        </optgroup>
+                        <optgroup label="United States">
+                            <option value="dow_30">Dow Jones 30 · Blue Chip · ~30s</option>
+                            <option value="nasdaq_100">Nasdaq 100 · Tech Heavy · ~1 min</option>
+                            <option value="sp_500">S&P 500 · Full Universe · ~5 min</option>
+                        </optgroup>
+                    </select>
+                    <button class="btn-scan" id="btnScan" onclick="startScan()">
+                        <svg class="btn-icon icon">
+                            <use href="#icon-search"></use>
+                        </svg>
+                        <span>Scan Now</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- View tabs -->
+        <nav class="view-tabs" role="tablist">
+            <button class="view-tab active" id="tabScanner" role="tab" aria-selected="true"
+                onclick="switchView('scanner')">Scanner</button>
+            <button class="view-tab" id="tabJournal" role="tab" aria-selected="false"
+                onclick="switchView('journal')">Journal</button>
+        </nav>
+
+        <div id="scannerView">
+
+        <!-- Stats Bar -->
+        <section class="stats-bar" id="statsBar" style="display: none;">
+            <div class="stat-card">
+                <span class="stat-value" id="statCandidates">0</span>
+                <span class="stat-label">Candidates</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="statScanned">0</span>
+                <span class="stat-label">Scanned</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="statFiltered">0</span>
+                <span class="stat-label">Filtered</span>
+            </div>
+            <div class="stat-card">
+                <span class="stat-value" id="statAvgScore">—</span>
+                <span class="stat-label">Avg Score</span>
+            </div>
+        </section>
+
+        <!-- Loading State -->
+        <section class="loading-section" id="loadingSection" style="display: none;">
+            <div class="loader">
+                <div class="loader-ring"></div>
+                <p class="loader-text">Scanning stocks...</p>
+                <p class="loader-sub">This may take a few minutes on first run</p>
+            </div>
+        </section>
+
+        <!-- Empty State -->
+        <section class="empty-state" id="emptyState">
+            <div class="empty-content">
+                <svg class="empty-icon icon">
+                    <use href="#icon-crosshair"></use>
+                </svg>
+                <h2>Ready to Scan</h2>
+                <p>Click <strong>Scan Now</strong> to analyze stocks for swing trading opportunities.</p>
+                <div class="features-grid">
+                    <div class="feature">
+                        <svg class="feature-icon icon">
+                            <use href="#icon-trending-up"></use>
+                        </svg>
+                        <span>EMA Alignment</span>
+                    </div>
+                    <div class="feature">
+                        <svg class="feature-icon icon">
+                            <use href="#icon-bar-chart"></use>
+                        </svg>
+                        <span>RSI Recovery</span>
+                    </div>
+                    <div class="feature">
+                        <svg class="feature-icon icon">
+                            <use href="#icon-shuffle"></use>
+                        </svg>
+                        <span>MACD Crossover</span>
+                    </div>
+                    <div class="feature">
+                        <svg class="feature-icon icon">
+                            <use href="#icon-refresh"></use>
+                        </svg>
+                        <span>Support Bounce</span>
+                    </div>
+                    <div class="feature">
+                        <svg class="feature-icon icon">
+                            <use href="#icon-volume"></use>
+                        </svg>
+                        <span>Volume Surge</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Results -->
+        <section class="results-section" id="resultsSection" style="display: none;">
+            <!-- Filter Bar -->
+            <div class="filter-bar">
+                <input type="text" class="search-input" id="searchInput" placeholder="Search by symbol or company..."
+                    oninput="filterResults()">
+                <select class="filter-select" id="industryFilter" onchange="filterResults()">
+                    <option value="">All Industries</option>
+                </select>
+                <select class="filter-select" id="sortBy" onchange="sortResults()">
+                    <option value="score">Sort by Score</option>
+                    <option value="risk_reward">Sort by R:R</option>
+                    <option value="signal_count">Sort by Signals</option>
+                    <option value="close">Sort by Price</option>
+                </select>
+            </div>
+
+            <!-- Table -->
+            <div class="table-wrapper">
+                <table class="results-table" id="resultsTable">
+                    <thead>
+                        <tr>
+                            <th class="col-rank">#</th>
+                            <th class="col-symbol" onclick="toggleSort('symbol')">Symbol ↕</th>
+                            <th class="col-company">Company</th>
+                            <th class="col-industry">Industry</th>
+                            <th class="col-chart">Chart (30d)</th>
+                            <th class="col-score" onclick="toggleSort('score')">Score ↕</th>
+                            <th class="col-price" onclick="toggleSort('close')">CMP ↕</th>
+                            <th class="col-entry">Entry</th>
+                            <th class="col-sl">Stop Loss</th>
+                            <th class="col-target">Target</th>
+                            <th class="col-rr" onclick="toggleSort('risk_reward')">R:R ↕</th>
+                            <th class="col-signals">Signals</th>
+                            <th class="col-rsi">RSI</th>
+                            <th class="col-log">Log</th>
+                        </tr>
+                    </thead>
+                    <tbody id="resultsBody"></tbody>
+                </table>
+            </div>
+        </section>
+
+        </div>
+        <!-- /scannerView -->
+
+        <!-- Journal view -->
+        <div id="journalView" style="display:none;">
+            <section class="stats-bar stats-bar--journal">
+                <div class="stat-card">
+                    <span class="stat-value" id="jStatOpen">0</span>
+                    <span class="stat-label">Open</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="jStatClosed">0</span>
+                    <span class="stat-label">Closed</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="jStatWinRate">—</span>
+                    <span class="stat-label">Win Rate</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="jStatTotalPnl">—</span>
+                    <span class="stat-label">Total P&amp;L</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-value" id="jStatAvgPnl">—</span>
+                    <span class="stat-label">Avg P&amp;L</span>
+                </div>
+            </section>
+
+            <div class="journal-toolbar">
+                <h2>Open Positions</h2>
+                <button class="btn-outline" onclick="exportJournalCsv()">
+                    <svg class="icon">
+                        <use href="#icon-download"></use>
+                    </svg>
+                    <span>Export CSV</span>
+                </button>
+            </div>
+            <div class="table-wrapper">
+                <table class="results-table">
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Entry Date</th>
+                            <th>Entry</th>
+                            <th>Stop Loss</th>
+                            <th>Target</th>
+                            <th>Qty</th>
+                            <th>Score</th>
+                            <th>Close</th>
+                        </tr>
+                    </thead>
+                    <tbody id="openTradesBody"></tbody>
+                </table>
+            </div>
+
+            <div class="journal-toolbar">
+                <h2>Closed Trades</h2>
+            </div>
+            <div class="table-wrapper">
+                <table class="results-table">
+                    <thead>
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Entry Date</th>
+                            <th>Exit Date</th>
+                            <th>Entry</th>
+                            <th>Exit</th>
+                            <th>Qty</th>
+                            <th>Reason</th>
+                            <th>P&amp;L</th>
+                        </tr>
+                    </thead>
+                    <tbody id="closedTradesBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <!-- /journalView -->
+
+        <!-- Footer — Ft5 Statement -->
+        <footer class="footer">
+            <p>
+                <svg class="icon" style="color:var(--color-warning)">
+                    <use href="#icon-alert"></use>
+                </svg>
+                Educational tool only. Not financial advice — always do your own research before trading.
+            </p>
+            <p class="footer-meta">SwingScreener</p>
+        </footer>
+    </div>
+
+    <!-- Log Trade dialog -->
+    <dialog id="logTradeDialog" class="app-dialog">
+        <form method="dialog" onsubmit="return submitLogTrade(event)">
+            <div class="dialog-header">
+                <h3>Log Trade</h3>
+                <button type="button" class="dialog-close" onclick="closeDialog('logTradeDialog')">
+                    <svg class="icon">
+                        <use href="#icon-x"></use>
+                    </svg>
+                </button>
+            </div>
+            <p class="dialog-summary" id="logTradeSummary"></p>
+            <label class="dialog-field">
+                <span>Quantity</span>
+                <input type="number" id="logTradeQty" min="1" step="1" required autofocus>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="btn-outline" onclick="closeDialog('logTradeDialog')">Cancel</button>
+                <button type="submit" class="btn-scan">
+                    <svg class="icon">
+                        <use href="#icon-plus"></use>
+                    </svg>
+                    <span>Log Trade</span>
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    <!-- Close Trade dialog -->
+    <dialog id="closeTradeDialog" class="app-dialog">
+        <form method="dialog" onsubmit="return submitCloseTrade(event)">
+            <div class="dialog-header">
+                <h3>Close Position</h3>
+                <button type="button" class="dialog-close" onclick="closeDialog('closeTradeDialog')">
+                    <svg class="icon">
+                        <use href="#icon-x"></use>
+                    </svg>
+                </button>
+            </div>
+            <p class="dialog-summary" id="closeTradeSummary"></p>
+            <label class="dialog-field">
+                <span>Exit price</span>
+                <input type="number" id="closeTradePrice" step="0.01" required autofocus>
+            </label>
+            <label class="dialog-field">
+                <span>Exit date</span>
+                <input type="date" id="closeTradeDate" required>
+            </label>
+            <label class="dialog-field">
+                <span>Reason</span>
+                <select id="closeTradeReason">
+                    <option value="manual">Manual exit</option>
+                    <option value="time_stop">Time stop</option>
+                    <option value="target">Target hit</option>
+                    <option value="stop_loss">Stop loss hit</option>
+                </select>
+            </label>
+            <div class="dialog-actions">
+                <button type="button" class="btn-outline" onclick="closeDialog('closeTradeDialog')">Cancel</button>
+                <button type="submit" class="btn-scan">
+                    <svg class="icon">
+                        <use href="#icon-check"></use>
+                    </svg>
+                    <span>Close Trade</span>
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="/static/app.js"></script>
+</body>
+
+</html>
