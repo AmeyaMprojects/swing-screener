@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -31,6 +33,23 @@ from swing.data.us_stocks import get_dow30_stocks, get_nasdaq100_stocks, get_sp5
 from swing.utils.logger import get_logger
 
 log = get_logger(__name__)
+
+# On Lambda, requests arrive through API Gateway which hard-caps the request/response
+# cycle at 30s — too short for full-universe scans (nifty_500, sp_500 can take minutes).
+# Detect Lambda via the env var the runtime always sets, and run those scans as an
+# async self-invoke instead, with the frontend polling /api/results for completion.
+ON_LAMBDA = "AWS_LAMBDA_FUNCTION_NAME" in os.environ
+
+MARKET_FETCHERS = {
+    "nifty_50": get_nifty50_stocks,
+    "nifty_100": get_nifty100_stocks,
+    "nifty_200": get_nifty200_stocks,
+    "nifty_500": get_nifty500_stocks,
+    "dow_30": get_dow30_stocks,
+    "nasdaq_100": get_nasdaq100_stocks,
+    "sp_500": get_sp500_stocks,
+}
+US_MARKETS = {"dow_30", "nasdaq_100", "sp_500"}
 
 app = FastAPI(title="Swing Trading Screener", version="0.1.0")
 
@@ -67,37 +86,17 @@ async def results(market: str = "nifty_500", scope: int = 500):
     return JSONResponse({"cached": False})
 
 
-@app.get("/api/scan")
-async def scan(market: str = "nifty_500", max_stocks: int | None = None):
-    """Run the screener and return JSON results. Caches results for the day."""
+def _run_and_save_scan(market: str, max_stocks: int | None) -> dict:
+    """Run the screener for a market and cache the results. Can take minutes for
+    full-universe scopes — callers on Lambda must invoke this outside the
+    request/response cycle (API Gateway hard-caps that at 30s)."""
     scope = max_stocks if max_stocks else 500
-
-    # Check cache first (per market) — only reuse it inside the TTL window
     cache_key = f"{market}_{scope}"
-    cached = get_cached_results(cache_key)
-    if cached and _cache_is_fresh(cached.get("scanned_at")):
-        return JSONResponse(cached)
 
-    market_fetchers = {
-        "nifty_50": get_nifty50_stocks,
-        "nifty_100": get_nifty100_stocks,
-        "nifty_200": get_nifty200_stocks,
-        "nifty_500": get_nifty500_stocks,
-        "dow_30": get_dow30_stocks,
-        "nasdaq_100": get_nasdaq100_stocks,
-        "sp_500": get_sp500_stocks,
-    }
-    
-    us_markets = {"dow_30", "nasdaq_100", "sp_500"}
-
-    fetcher = market_fetchers.get(market)
-    if not fetcher:
-        return JSONResponse({"error": f"Unknown market: {market}"}, status_code=400)
-
-    # No cache — run fresh scan
+    fetcher = MARKET_FETCHERS[market]
     stocks = fetcher()
     if not stocks:
-        return JSONResponse({"error": f"Could not load stock list for {market}"}, status_code=500)
+        raise RuntimeError(f"Could not load stock list for {market}")
 
     if max_stocks:
         stocks = stocks[:max_stocks]
@@ -118,7 +117,7 @@ async def scan(market: str = "nifty_500", max_stocks: int | None = None):
             continue
 
         df = compute_indicators(df)
-        min_price = MIN_PRICE_US if market in us_markets else MIN_PRICE
+        min_price = MIN_PRICE_US if market in US_MARKETS else MIN_PRICE
         result = detect_signals(df, min_price=min_price)
 
         if not result.get("passed"):
@@ -157,7 +156,7 @@ async def scan(market: str = "nifty_500", max_stocks: int | None = None):
     candidates = rank_candidates(candidates)
 
     # Build response and cache it
-    currency = "$" if market in us_markets else "₹"
+    currency = "$" if market in US_MARKETS else "₹"
     response_data = {
         "candidates": candidates,
         "stats": stats,
@@ -169,8 +168,53 @@ async def scan(market: str = "nifty_500", max_stocks: int | None = None):
     scanned_at = save_scan_results(cache_key, response_data)
     response_data["scanned_at"] = scanned_at
     response_data["cached"] = False
+    return response_data
 
-    return JSONResponse(response_data)
+
+def _self_invoke_background_scan(market: str, max_stocks: int | None) -> None:
+    """Fire an async (Event) invocation of this same Lambda function to run the
+    scan outside API Gateway's 30s request timeout."""
+    import boto3
+
+    boto3.client("lambda").invoke(
+        FunctionName=os.environ["AWS_LAMBDA_FUNCTION_NAME"],
+        InvocationType="Event",
+        Payload=json.dumps({"_background_scan": {"market": market, "max_stocks": max_stocks}}),
+    )
+
+
+@app.get("/api/scan")
+async def scan(market: str = "nifty_500", max_stocks: int | None = None):
+    """Run the screener and return JSON results. Caches results for the day.
+
+    On Lambda, full-universe scans can't finish inside API Gateway's 30s cap, so
+    the scan is kicked off asynchronously and this returns a "running" status
+    immediately — the frontend polls /api/results until it completes.
+    """
+    scope = max_stocks if max_stocks else 500
+    cache_key = f"{market}_{scope}"
+
+    if market not in MARKET_FETCHERS:
+        return JSONResponse({"error": f"Unknown market: {market}"}, status_code=400)
+
+    # Check cache first (per market) — only reuse it inside the TTL window
+    cached = get_cached_results(cache_key)
+    if cached and _cache_is_fresh(cached.get("scanned_at")):
+        return JSONResponse(cached)
+
+    if not ON_LAMBDA:
+        try:
+            response_data = _run_and_save_scan(market, max_stocks)
+        except RuntimeError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse(response_data)
+
+    # Note: the fresh-cache check above already covers "a scan is already running
+    # and still within the freshness window" — it returns that running status as-is.
+
+    started_at = save_scan_results(cache_key, {"status": "running", "market": market})
+    _self_invoke_background_scan(market, max_stocks)
+    return JSONResponse({"status": "running", "market": market, "scanned_at": started_at})
 
 
 @app.get("/api/health")
@@ -230,3 +274,23 @@ def start_server():
 
     print(f"\n🌐 Dashboard starting at http://localhost:{WEB_PORT}\n")
     uvicorn.run(app, host=WEB_HOST, port=WEB_PORT, log_level="info")
+
+
+# AWS Lambda entrypoint (via Function URL / API Gateway)
+from mangum import Mangum  # noqa: E402
+
+_asgi_handler = Mangum(app)
+
+
+def handler(event, context):
+    """Lambda entrypoint. Background-scan events (self-invoked async by /api/scan
+    to escape API Gateway's 30s cap) are handled directly here; everything else
+    is a normal HTTP request routed through Mangum/FastAPI."""
+    background_scan = event.get("_background_scan")
+    if background_scan is not None:
+        try:
+            _run_and_save_scan(background_scan["market"], background_scan.get("max_stocks"))
+        except RuntimeError as exc:
+            log.warning("Background scan failed: %s", exc)
+        return {"ok": True}
+    return _asgi_handler(event, context)

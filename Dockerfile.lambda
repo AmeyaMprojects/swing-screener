@@ -1,0 +1,9 @@
+FROM public.ecr.aws/lambda/python:3.12
+
+WORKDIR /build
+COPY pyproject.toml README.md ./
+COPY src/swing ./src/swing
+
+RUN pip install --no-cache-dir --target "${LAMBDA_TASK_ROOT}" .
+
+CMD ["swing.web.app.handler"]

@@ -26,12 +26,16 @@ _FIELDNAMES = ["symbol", "company", "industry", "yf_ticker"]
 
 
 def _save_fallback(stocks: list[dict], fallback_path: Path) -> None:
-    fallback_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(fallback_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=_FIELDNAMES)
-        writer.writeheader()
-        writer.writerows(stocks)
-    log.info("Saved fallback CSV at %s", fallback_path)
+    """Best-effort — package dir may be read-only (e.g. Lambda's /var/task)."""
+    try:
+        fallback_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(fallback_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=_FIELDNAMES)
+            writer.writeheader()
+            writer.writerows(stocks)
+        log.info("Saved fallback CSV at %s", fallback_path)
+    except OSError as exc:
+        log.debug("Could not persist fallback CSV at %s: %s", fallback_path, exc)
 
 
 def _load_fallback(fallback_path: Path) -> list[dict]:

@@ -58,10 +58,16 @@ async function startScan() {
     statusText.textContent = `Scanning ${market.replace("_", " ")} stocks...`;
 
     try {
-        const response = await fetch(`/api/scan?market=${market}`);
+        let response = await fetch(`/api/scan?market=${market}`);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        let data = await response.json();
 
-        const data = await response.json();
+        // Full-universe scans run in the background (serverless request limits) —
+        // poll /api/results until the real payload (with candidates) shows up.
+        if (data.status === "running") {
+            data = await pollForResults(market, statusText);
+        }
+
         displayData(data);
 
         if (data.cached) {
@@ -84,6 +90,28 @@ async function startScan() {
         scopeSelect.disabled = false;
         btn.innerHTML = '<svg class="btn-icon icon"><use href="#icon-search"></use></svg><span>Scan Now</span>';
     }
+}
+
+// ── Poll /api/results until a background scan (triggered on serverless
+//    deployments for full-universe scopes) finishes ──
+async function pollForResults(market, statusText) {
+    const POLL_INTERVAL_MS = 4000;
+    const MAX_WAIT_MS = 10 * 60 * 1000; // 10 min ceiling
+    const startedAt = Date.now();
+
+    while (Date.now() - startedAt < MAX_WAIT_MS) {
+        const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+        statusText.textContent = `Scanning ${market.replace("_", " ")} stocks... (${elapsedSec}s)`;
+
+        await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+        const response = await fetch(`/api/results?market=${market}`);
+        if (!response.ok) continue;
+        const data = await response.json();
+        if (data.cached && data.candidates) return data;
+    }
+
+    throw new Error("Scan timed out — please try again");
 }
 
 // ── Display Data (shared by auto-load and scan) ──

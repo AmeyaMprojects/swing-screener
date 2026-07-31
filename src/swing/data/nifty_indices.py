@@ -84,10 +84,14 @@ def _parse_csv_text(csv_text: str) -> list[dict]:
 
 
 def _save_fallback(csv_text: str, fallback_path: Path) -> None:
-    """Save downloaded CSV as fallback."""
-    fallback_path.parent.mkdir(parents=True, exist_ok=True)
-    fallback_path.write_text(csv_text, encoding="utf-8")
-    log.info("Saved fallback CSV at %s", fallback_path)
+    """Save downloaded CSV as fallback. Best-effort — package dir may be read-only
+    (e.g. Lambda's /var/task), in which case the in-memory result is still used."""
+    try:
+        fallback_path.parent.mkdir(parents=True, exist_ok=True)
+        fallback_path.write_text(csv_text, encoding="utf-8")
+        log.info("Saved fallback CSV at %s", fallback_path)
+    except OSError as exc:
+        log.debug("Could not persist fallback CSV at %s: %s", fallback_path, exc)
 
 
 def _load_fallback(fallback_path: Path) -> list[dict]:
