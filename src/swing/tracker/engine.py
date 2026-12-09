@@ -40,6 +40,11 @@ def _pct(price: float, entry: float) -> float:
     return round((price - entry) / entry * 100, 4)
 
 
+def _r_multiple(price: float, entry: float, risk: float) -> float | None:
+    """Return in units of initial risk; undefined (None) when stop is at or above entry."""
+    return round((price - entry) / risk, 4) if risk > 0 else None
+
+
 def simulate(
     entry: float,
     stop: float,
@@ -53,6 +58,7 @@ def simulate(
     Keys: status ('closed'|'open'), exit_reason ('target'|'stop'|'timeout'|None),
     exit_date, exit_price, days_held, t1_hit_date, mfe_pct, mae_pct, return_pct,
     r_multiple. Open picks report unrealized return at the last close.
+    r_multiple is None when there is no risk to measure (stop at or above entry).
     """
     risk = entry - stop
     max_high = entry
@@ -93,7 +99,7 @@ def simulate(
                 "mfe_pct": _pct(max_high, entry),
                 "mae_pct": _pct(min_low, entry),
                 "return_pct": _pct(exit_price, entry),
-                "r_multiple": round((exit_price - entry) / risk, 4),
+                "r_multiple": _r_multiple(exit_price, entry, risk),
             }
 
     return {
@@ -106,5 +112,5 @@ def simulate(
         "mfe_pct": _pct(max_high, entry),
         "mae_pct": _pct(min_low, entry),
         "return_pct": _pct(last_close, entry),
-        "r_multiple": round((last_close - entry) / risk, 4),
+        "r_multiple": _r_multiple(last_close, entry, risk),
     }

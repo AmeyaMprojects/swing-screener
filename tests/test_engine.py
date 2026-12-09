@@ -83,6 +83,19 @@ def test_still_open_marks_to_last_close():
     assert out["return_pct"] == pytest.approx(5.0)
 
 
+def test_stop_at_entry_closes_with_no_r_multiple():
+    # Zero risk (stop == entry, e.g. a breakeven stop): exit still works, R is undefined.
+    out = simulate(ENTRY, ENTRY, T1, T2, make_bars([(100, 101, 97, 98)]))
+    assert (out["exit_reason"], out["exit_price"]) == ("stop", 100.0)
+    assert out["r_multiple"] is None
+
+
+def test_stop_at_entry_open_pick_has_no_r_multiple():
+    out = simulate(ENTRY, ENTRY, T1, T2, make_bars([(101, 103, 100.5, 102)]))
+    assert out["status"] == "open"
+    assert out["r_multiple"] is None
+
+
 def test_no_bars_yet_is_open_with_zero_return():
     out = simulate(ENTRY, STOP, T1, T2, make_bars([]))
     assert out["status"] == "open"

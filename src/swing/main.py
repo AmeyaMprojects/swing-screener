@@ -262,8 +262,72 @@ def display_results(candidates: list[dict], currency: str = "₹") -> None:
     )
 
 
+def _money(v: float | None, cur: str) -> str:
+    if v is None:
+        return "—"
+    sign = "-" if v < 0 else "+" if v > 0 else ""
+    color = "green" if v > 0 else "red" if v < 0 else "white"
+    return f"[{color}]{sign}{cur}{abs(v):,.0f}[/]"
+
+
+def _r_str(r: float | None) -> str:
+    if r is None:
+        return "—"
+    return f"[{'green' if r > 0 else 'red' if r < 0 else 'white'}]{r:+.2f}R[/]"
+
+
+def _print_journal(data: dict) -> None:
+    """Rich view of the trade journal: open positions marked to market, then closed."""
+    stats = data["stats"]
+    cur = (data["open"] + data["closed"] or [{"currency": "₹"}])[0]["currency"]
+    win = "—" if stats["win_rate"] is None else f"{stats['win_rate']}%"
+    console.print(Panel(
+        f"Open [bold]{stats['open_count']}[/] · capital {cur}{stats['capital_deployed']:,.0f} · "
+        f"open P&L {_money(stats['unrealized_pnl'], cur)}\n"
+        f"Closed [bold]{stats['closed_count']}[/] · win rate {win} · avg {_r_str(stats['avg_r'])} · "
+        f"realized {_money(stats['total_pnl'], cur)}\n"
+        f"[bold]Net P&L {_money(stats['net_pnl'], cur)}[/]",
+        title="📒 Trade Journal", border_style="cyan",
+    ))
+
+    if data["open"]:
+        t = Table(title="Open positions", border_style="bright_blue")
+        for col in ("Symbol", "Entry date", "Days", "Entry", "Last", "P&L", "Return",
+                    "To target", "To stop"):
+            t.add_column(col, justify="right")
+        for r in data["open"]:
+            if r["ltp"] is None:
+                t.add_row(r["symbol"], r["entry_date"], "—", f"{r['entry_price']:.2f}",
+                          "no data", "—", "—", "—", "—")
+                continue
+            t.add_row(
+                r["symbol"], r["entry_date"], str(r["held_days"]), f"{r['entry_price']:.2f}",
+                f"{r['ltp']:.2f}", _money(r["unrealized_pnl"], r["currency"]),
+                f"{r['return_pct']:+.2f}% {_r_str(r['r_multiple'])}",
+                f"[green]{r['to_target_pct']:.1f}%[/]", f"[red]{r['to_stop_pct']:.1f}%[/]",
+            )
+        console.print(t)
+
+    if data["closed"]:
+        t = Table(title="Closed trades", border_style="bright_blue")
+        for col in ("Symbol", "Entry date", "Exit date", "Days", "Entry", "Exit", "Reason",
+                    "R", "P&L"):
+            t.add_column(col, justify="right")
+        for r in data["closed"]:
+            t.add_row(
+                r["symbol"], r["entry_date"], r["exit_date"] or "—",
+                "—" if r["held_days"] is None else str(r["held_days"]),
+                f"{r['entry_price']:.2f}", f"{r['exit_price']:.2f}", r["exit_reason"] or "—",
+                _r_str(r["r_multiple"]), _money(r["pnl"], r["currency"]),
+            )
+        console.print(t)
+
+    if not data["open"] and not data["closed"]:
+        console.print("[dim]No trades logged yet — use “Log trade” on the dashboard.[/]")
+
+
 def _run_tracker_command(args) -> None:
-    """Dispatch `swing backtest | track | report`."""
+    """Dispatch `swing backtest | track | journal | report`."""
     from swing.tracker import store
 
     if args.command == "backtest":
@@ -282,6 +346,11 @@ def _run_tracker_command(args) -> None:
 
         updated, closed = update_live_picks()
         console.print(f"[green]✓[/] Updated {updated} open live picks, {closed} closed")
+
+    elif args.command == "journal":
+        from swing import journal
+
+        _print_journal(journal.list_trades())
 
     elif args.command == "report":
         from swing.tracker.report import export_csv, print_report
@@ -339,6 +408,7 @@ def main():
     bt.add_argument("--workers", type=int, default=None)
 
     sub.add_parser("track", help="Update open live picks with new bars")
+    sub.add_parser("journal", help="How your logged trades are faring")
 
     rp = sub.add_parser("report", help="P&L by score threshold")
     rp.add_argument("--source", choices=["backtest", "live"], default="backtest")

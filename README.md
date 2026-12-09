@@ -109,6 +109,13 @@ uv run swing report --cost-pct 0.2
 uv run swing track
 uv run swing report --source live
 ```
+Daily automatic run: `scripts/daily_track.sh` runs the `nifty_500` scan, `swing track`, then `swing journal`, logging to `~/.swing/daily.log`; it skips itself during NSE hours so entries are closing prices. On macOS a LaunchAgent (`~/Library/LaunchAgents/com.swing.daily-track.plist`) starts it on weekdays at 16:00 IST.
+
+**Trade Journal**
+Log the trades you actually take with "Log trade" on the dashboard. They are stored in `~/.swing/trades.db` (survives reboots; override with `SWING_DATA_DIR`). Open trades are marked to the latest close (P&L, R, days held, distance to target and stop) and auto-close on the day they hit target or stop.
+```bash
+uv run swing journal
+```
 
 ---
 
