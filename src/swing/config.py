@@ -1,5 +1,6 @@
 """Configuration constants for the swing trading screener."""
 
+import os
 from pathlib import Path
 
 # ──────────────────────────── Paths ────────────────────────────
@@ -73,6 +74,16 @@ SCORE_WEIGHTS = {
     "trend": 0.15,
     "rsi": 0.15,
 }
+
+# ──────────────────────────── Trade Outcome Tracker ────────────
+# Durable user data — NOT /tmp (macOS clears it on reboot). expanduser never raises,
+# so importing config stays safe on Lambda (where the tracker doesn't record anyway).
+TRACKER_DATA_DIR = Path(os.environ.get("SWING_DATA_DIR") or os.path.expanduser("~/.swing"))
+TRACKER_DB_PATH = TRACKER_DATA_DIR / "tracker.db"
+BACKTEST_CACHE_DIR = TRACKER_DATA_DIR / "bt_cache"
+TRACK_MAX_HOLD_DAYS = 20       # time-out: exit at close after this many trading days
+TRACK_NOTIONAL = {"₹": 100_000, "$": 1_000}  # money P&L per trade, by currency
+TRACK_MIN_TRADES = 30          # min closed trades before a score threshold counts
 
 # ──────────────────────────── Web ──────────────────────────────
 WEB_HOST = "0.0.0.0"

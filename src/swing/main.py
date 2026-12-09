@@ -16,7 +16,7 @@ from swing.analysis.scorer import compute_score, rank_candidates
 from swing.analysis.signals import detect_signals
 from swing.data.cache import clear_old_cache
 from swing.data.fetcher import fetch_ohlcv
-from swing.config import MIN_PRICE, MIN_PRICE_US
+from swing.config import MIN_PRICE, MIN_PRICE_US, TRACK_MAX_HOLD_DAYS
 from swing.data.nifty_indices import (
     get_nifty100_stocks,
     get_nifty200_stocks,
@@ -24,6 +24,8 @@ from swing.data.nifty_indices import (
     get_nifty500_stocks,
 )
 from swing.data.us_stocks import get_dow30_stocks, get_nasdaq100_stocks, get_sp500_stocks
+from swing.tracker.engine import bar_date
+from swing.tracker.store import record_live_picks
 from swing.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -147,6 +149,8 @@ def run_screener(market: str = "nifty_500", max_stocks: int | None = None) -> li
                     "company": stock_info["company"],
                     "industry": stock_info["industry"],
                     "ticker": ticker,
+                    "yf_ticker": ticker,
+                    "pick_date": bar_date(df.index[-1]),
                     "score": score_result["total"],
                     "score_breakdown": score_result["factors"],
                     "signals": result["signals"],
@@ -168,6 +172,14 @@ def run_screener(market: str = "nifty_500", max_stocks: int | None = None) -> li
         f"[bold green]{len(candidates)}[/] candidates found, "
         f"{filtered} filtered, {skipped} skipped\n"
     )
+
+    # Step 5: Record picks for the outcome tracker (never breaks the scan)
+    try:
+        currency = "$" if market in us_markets else "₹"
+        added = record_live_picks(candidates, market, currency)
+        console.print(f"  [dim]Tracker: {added} new picks recorded[/]\n")
+    except Exception as exc:
+        log.warning("Could not record picks for tracker: %s", exc)
 
     return candidates
 
@@ -250,6 +262,45 @@ def display_results(candidates: list[dict], currency: str = "₹") -> None:
     )
 
 
+def _run_tracker_command(args) -> None:
+    """Dispatch `swing backtest | track | report`."""
+    from swing.tracker import store
+
+    if args.command == "backtest":
+        from swing.tracker.backtest import run_backtest
+
+        start = time.time()
+        run_id = run_backtest(
+            args.market, years=args.years, max_stocks=args.max_stocks,
+            max_hold=args.max_hold, workers=args.workers,
+        )
+        console.print(f"[dim]Completed in {time.time() - start:.1f}s — "
+                      f"see results: swing report --run-id {run_id}[/]")
+
+    elif args.command == "track":
+        from swing.tracker.live import update_live_picks
+
+        updated, closed = update_live_picks()
+        console.print(f"[green]✓[/] Updated {updated} open live picks, {closed} closed")
+
+    elif args.command == "report":
+        from swing.tracker.report import export_csv, print_report
+
+        conn = store.connect()
+        picks = store.load_picks(conn, args.source, market=args.market, run_id=args.run_id)
+        conn.close()
+        if args.source == "backtest":
+            title = f"Backtest run {picks[0]['run_id']}" if picks else "Backtest"
+            note = ("Backtest uses today's index members — stocks that dropped out are "
+                    "missing, which flatters results.")
+        else:
+            title, note = "Live picks", "Run `swing track` first to bring open picks up to date."
+        print_report(picks, cost_pct=args.cost_pct, title=title, note=note)
+        if args.csv:
+            export_csv(picks, args.csv)
+            console.print(f"[green]✓[/] Wrote {len(picks)} picks to {args.csv}")
+
+
 def main():
     """Main entry point."""
     import argparse
@@ -275,7 +326,33 @@ def main():
         action="store_true",
         help="Launch web dashboard instead of CLI output",
     )
+
+    # Optional subcommands for the trade outcome tracker; plain `swing` still scans.
+    sub = parser.add_subparsers(dest="command")
+
+    bt = sub.add_parser("backtest", help="Replay the screener on past days and track every pick")
+    bt.add_argument("-m", "--market", default="nifty_500")
+    bt.add_argument("--years", type=int, default=5, help="Years of history (default 5)")
+    bt.add_argument("-n", "--max-stocks", type=int, default=None)
+    bt.add_argument("--max-hold", type=int, default=TRACK_MAX_HOLD_DAYS,
+                    help=f"Time-out in trading days (default {TRACK_MAX_HOLD_DAYS})")
+    bt.add_argument("--workers", type=int, default=None)
+
+    sub.add_parser("track", help="Update open live picks with new bars")
+
+    rp = sub.add_parser("report", help="P&L by score threshold")
+    rp.add_argument("--source", choices=["backtest", "live"], default="backtest")
+    rp.add_argument("-m", "--market", default=None)
+    rp.add_argument("--run-id", type=int, default=None, help="Backtest run (default latest)")
+    rp.add_argument("--cost-pct", type=float, default=0.0,
+                    help="Round-trip cost %% subtracted from each trade (default 0)")
+    rp.add_argument("--csv", default=None, help="Also write the picks to this CSV path")
+
     args = parser.parse_args()
+
+    if args.command:
+        _run_tracker_command(args)
+        return
 
     if args.web:
         from swing.web.app import start_server

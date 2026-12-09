@@ -96,6 +96,20 @@ uv run swing -m [target_index]
 uv run swing -n [integer_limit]
 ```
 
+**Trade Outcome Tracker**
+Follows every pick at its listed entry until it hits T2, the stop, or a 20-day time-out, then reports P&L by dashboard score, so you can see above which score picks are profitable. Data lives in `~/.swing/tracker.db` (override with `SWING_DATA_DIR`).
+```bash
+# Replay the screener on every past day and track each pick
+uv run swing backtest -m nifty_500 --years 5
+
+# P&L by score threshold (latest backtest run); add costs with --cost-pct
+uv run swing report --cost-pct 0.2
+
+# Live: every CLI / local web scan records its picks; update and report them
+uv run swing track
+uv run swing report --source live
+```
+
 ---
 
 ## Configuration Parameterization
