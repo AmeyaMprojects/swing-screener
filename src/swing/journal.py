@@ -14,7 +14,7 @@ from datetime import date
 
 from swing.config import LEGACY_TRADES_DB_PATH, TRADES_DB_PATH
 from swing.data.fetcher import fetch_ohlcv
-from swing.tracker.engine import bar_date, bars_after, simulate
+from swing.tracker.engine import bar_date, bars_after, in_entry_prices, simulate
 from swing.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -144,6 +144,13 @@ def _refresh_open_trades(conn: sqlite3.Connection) -> dict[int, dict]:
         try:
             df = fetch_ohlcv(t["yf_ticker"])
             if df is None or df.empty:
+                continue
+            df = in_entry_prices(df, t["entry_date"], t["entry_price"])
+            if df is None:
+                log.warning(
+                    "%s: %s close doesn't match entry %.2f (split or demerger?); left as is",
+                    t["symbol"], t["entry_date"], t["entry_price"],
+                )
                 continue
             bars = bars_after(df, t["entry_date"])
             outcome = simulate(

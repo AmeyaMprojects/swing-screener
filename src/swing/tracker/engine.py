@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from swing.config import TRACK_MAX_HOLD_DAYS
+from swing.config import TRACK_MAX_HOLD_DAYS, TRACK_MAX_ENTRY_GAP
 
 _HALF_DAY = pd.Timedelta(hours=12)
 
@@ -34,6 +34,32 @@ def bars_after(df: pd.DataFrame, pick_date: str) -> pd.DataFrame:
     dates = [bar_date(ts) for ts in df.index]
     mask = [d > pick_date for d in dates]
     return df[mask]
+
+
+def in_entry_prices(df: pd.DataFrame, entry_date: str, entry: float) -> pd.DataFrame | None:
+    """Bars in the same price terms as a level stored on ``entry_date``.
+
+    Yahoo divides all older prices when a stock splits, but stored entry, stop and
+    targets stay as listed. Undo every split dated after the entry so they compare.
+    Returns None when the entry-day close still doesn't match the entry (a split
+    Yahoo hasn't listed or applied yet, a demerger): the outcome can't be trusted.
+    """
+    dates = [bar_date(ts) for ts in df.index]
+    factor = 1.0
+    if "Stock Splits" in df.columns:
+        for day, ratio in zip(dates, df["Stock Splits"]):
+            if day > entry_date and ratio > 0:
+                factor *= float(ratio)
+    if factor != 1.0:
+        df = df.copy()
+        prices = ["Open", "High", "Low", "Close"]
+        df[prices] = df[prices] * factor
+
+    if entry_date in dates:
+        close = float(df["Close"].iloc[dates.index(entry_date)])
+        if abs(close / entry - 1) > TRACK_MAX_ENTRY_GAP:
+            return None
+    return df
 
 
 def _pct(price: float, entry: float) -> float:

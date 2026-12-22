@@ -83,6 +83,7 @@ BACKTEST_CACHE_DIR = TRACKER_DATA_DIR / "bt_cache"
 TRACK_MAX_HOLD_DAYS = 20       # time-out: exit at close after this many trading days
 TRACK_NOTIONAL = {"₹": 100_000, "$": 1_000}  # money P&L per trade, by currency
 TRACK_MIN_TRADES = 30          # min closed trades before a score threshold counts
+TRACK_MAX_ENTRY_GAP = 0.10     # entry-day close may differ this much from the entry before we distrust the bars
 
 # Trade journal: durable, next to the tracker DB. On Lambda only /tmp is writable,
 # so the journal stays there (per-container, not durable — local use is the supported path).

@@ -15,7 +15,8 @@ log = get_logger(__name__)
 def fetch_ohlcv(ticker: str, use_cache: bool = True) -> pd.DataFrame | None:
     """Fetch daily OHLCV data for a single ticker.
 
-    Returns a DataFrame with columns: Open, High, Low, Close, Volume
+    Returns a DataFrame with columns: Open, High, Low, Close, Volume, Stock Splits
+    (split ratio on its ex-date, else 0; prices are already split-adjusted).
     Index is DatetimeIndex. Returns None on failure.
     """
     # Check cache first
@@ -33,7 +34,9 @@ def fetch_ohlcv(ticker: str, use_cache: bool = True) -> pd.DataFrame | None:
             return None
 
         # Keep only the columns we need
-        df = df[["Open", "High", "Low", "Close", "Volume"]].copy()
+        if "Stock Splits" not in df.columns:
+            df["Stock Splits"] = 0.0
+        df = df[["Open", "High", "Low", "Close", "Volume", "Stock Splits"]].copy()
         df.dropna(inplace=True)
 
         # Cache the result

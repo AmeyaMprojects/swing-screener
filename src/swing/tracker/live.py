@@ -6,7 +6,7 @@ import sqlite3
 
 from swing.data.fetcher import fetch_ohlcv
 from swing.tracker import store
-from swing.tracker.engine import bars_after, simulate
+from swing.tracker.engine import bars_after, in_entry_prices, simulate
 from swing.utils.logger import get_logger
 
 log = get_logger(__name__)
@@ -22,6 +22,13 @@ def update_live_picks(conn: sqlite3.Connection | None = None) -> tuple[int, int]
             df = fetch_ohlcv(pick["yf_ticker"])
             if df is None or df.empty:
                 log.warning("No bars for %s; left as is", pick["symbol"])
+                continue
+            df = in_entry_prices(df, pick["pick_date"], pick["entry"])
+            if df is None:
+                log.warning(
+                    "%s: %s close no longer matches entry %.2f (split or demerger?); left as is",
+                    pick["symbol"], pick["pick_date"], pick["entry"],
+                )
                 continue
             outcome = simulate(
                 pick["entry"], pick["stop"], pick["t1"], pick["t2"],
