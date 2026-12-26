@@ -20,6 +20,16 @@ MARKET_FETCHERS = {
     "nasdaq_100": get_nasdaq100_stocks,
     "sp_500": get_sp500_stocks,
 }
+# Published index to compare live picks against.
+MARKET_INDEX = {
+    "nifty_50": "^NSEI",
+    "nifty_100": "^CNX100",
+    "nifty_200": "^CNX200",
+    "nifty_500": "^CRSLDX",
+    "dow_30": "^DJI",
+    "nasdaq_100": "^NDX",
+    "sp_500": "^GSPC",
+}
 US_MARKETS = {"dow_30", "nasdaq_100", "sp_500"}
 
 

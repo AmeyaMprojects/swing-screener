@@ -83,7 +83,9 @@ def simulate(
 
     Keys: status ('closed'|'open'), exit_reason ('target'|'stop'|'timeout'|None),
     exit_date, exit_price, days_held, t1_hit_date, mfe_pct, mae_pct, return_pct,
-    r_multiple. Open picks report unrealized return at the last close.
+    r_multiple. Those measure from the listed entry. fill_price / fill_date /
+    fill_return_pct measure from the first bar's open, the earliest real fill after an
+    after-close scan; mark_date is the exit day, or the last bar. Open picks report unrealized return at the last close.
     r_multiple is None when there is no risk to measure (stop at or above entry).
     """
     risk = entry - stop
@@ -92,12 +94,25 @@ def simulate(
     t1_hit_date = None
     last_close = entry
     days = 0
+    last_date = None
+    fill_price = fill_date = None
+    if len(bars):
+        fill_price, fill_date = float(bars["Open"].iloc[0]), bar_date(bars.index[0])
+
+    def from_fill(price: float, mark_date: str | None) -> dict:
+        return {
+            "fill_price": fill_price,
+            "fill_date": fill_date,
+            "mark_date": mark_date,
+            "fill_return_pct": _pct(price, fill_price) if fill_price else None,
+        }
 
     for days, (ts, bar) in enumerate(bars.iloc[:max_hold].iterrows(), start=1):
         o, h, l, c = float(bar["Open"]), float(bar["High"]), float(bar["Low"]), float(bar["Close"])
         max_high = max(max_high, h)
         min_low = min(min_low, l)
         last_close = c
+        last_date = bar_date(ts)
 
         exit_reason = exit_price = None
         if o <= stop:
@@ -126,6 +141,7 @@ def simulate(
                 "mae_pct": _pct(min_low, entry),
                 "return_pct": _pct(exit_price, entry),
                 "r_multiple": _r_multiple(exit_price, entry, risk),
+                **from_fill(exit_price, bar_date(ts)),
             }
 
     return {
@@ -139,4 +155,5 @@ def simulate(
         "mae_pct": _pct(min_low, entry),
         "return_pct": _pct(last_close, entry),
         "r_multiple": _r_multiple(last_close, entry, risk),
+        **from_fill(last_close, last_date),
     }

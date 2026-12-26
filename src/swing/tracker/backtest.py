@@ -109,14 +109,16 @@ def fetch_history(ticker: str, years: int) -> pd.DataFrame | None:
     return df
 
 
-def _replay_one(stock_info: dict, years: int, min_price: float, max_hold: int) -> tuple[dict, list[dict]]:
-    """Worker: fetch one stock's history and replay it. Never raises."""
+def _replay_one(stock_info: dict, years: int, min_price: float, max_hold: int) -> tuple:
+    """Worker: fetch one stock's history and replay it. Returns (stock, picks, open/close
+    prices for the market average). Never raises."""
     try:
         df = fetch_history(stock_info["yf_ticker"], years)
-        return stock_info, replay_stock(df, min_price=min_price, max_hold=max_hold)
+        picks = replay_stock(df, min_price=min_price, max_hold=max_hold)
+        return stock_info, picks, None if df is None else df[["Open", "Close"]]
     except Exception as exc:  # one bad ticker must not kill the run
         log.warning("Backtest failed for %s: %s", stock_info.get("symbol"), exc)
-        return stock_info, []
+        return stock_info, [], None
 
 
 def run_backtest(
@@ -132,6 +134,7 @@ def run_backtest(
 
     from swing.data.markets import MARKET_FETCHERS, currency_for, min_price_for
     from swing.tracker import store
+    from swing.tracker.market import universe_curve
 
     console = Console()
     if market not in MARKET_FETCHERS:
@@ -153,14 +156,15 @@ def run_backtest(
     run_id = store.create_backtest_run(
         conn, market, start.isoformat(), end.isoformat(),
         {"years": years, "max_hold": max_hold, "max_stocks": max_stocks,
-         "exit": "T2 or stop; same bar = stop; gap fills at open"},
+         "exit": "T2 or stop; same bar = stop; gap fills at open",
+         "benchmark": "equal-weight average of the tested stocks"},
     )
     console.print(
         f"[bold cyan]Backtest run {run_id}[/] — {market}, {len(stocks)} stocks, "
         f"{years}y, max hold {max_hold}d, {workers} workers"
     )
 
-    total_picks = 0
+    rows, frames = [], []
     with Progress(
         TextColumn("[bold blue]{task.fields[ticker]}"), BarColumn(bar_width=40),
         MofNCompleteColumn(), TimeElapsedColumn(), console=console,
@@ -168,8 +172,9 @@ def run_backtest(
         task = progress.add_task("Replaying", total=len(stocks), ticker="")
         futures = [pool.submit(_replay_one, s, years, min_price, max_hold) for s in stocks]
         for fut in as_completed(futures):
-            info, replayed = fut.result()
-            rows = []
+            info, replayed, prices = fut.result()
+            if prices is not None:
+                frames.append(prices)
             for p in replayed:
                 pick = store.make_pick(
                     source="backtest", market=market, currency=currency,
@@ -177,10 +182,17 @@ def run_backtest(
                     pick_date=p["pick_date"], score=p["score"], signals=p["signals"],
                     levels=p["levels"], run_id=run_id,
                 )
-                rows.append(store.apply_outcome(pick, p))
-            total_picks += store.insert_picks(conn, rows)
+                rows.append((pick, p))
             progress.update(task, advance=1, ticker=info["symbol"])
 
+    # The market average needs every stock, so picks are stored once all are replayed.
+    curve = universe_curve(frames)
+    total_picks = store.insert_picks(conn, [
+        store.apply_outcome(
+            pick, {**p, "market_pct": curve.move(p["fill_date"], p["mark_date"])}
+        )
+        for pick, p in rows
+    ])
     conn.close()
     console.print(f"[green]✓[/] {total_picks} picks stored in run {run_id}")
     return run_id

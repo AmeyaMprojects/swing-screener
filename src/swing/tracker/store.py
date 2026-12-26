@@ -17,6 +17,7 @@ LIVE_RUN_ID = 0  # live picks share one run id: SQLite UNIQUE treats NULLs as di
 OUTCOME_FIELDS = (
     "status", "exit_reason", "exit_date", "exit_price", "days_held", "t1_hit_date",
     "mfe_pct", "mae_pct", "return_pct", "r_multiple", "pnl", "updated_at",
+    "fill_price", "fill_return_pct", "market_pct",
 )
 PICK_FIELDS = (
     "source", "run_id", "market", "currency", "symbol", "yf_ticker", "pick_date",
@@ -61,6 +62,9 @@ CREATE TABLE IF NOT EXISTS picks (
     r_multiple REAL,
     pnl REAL,
     updated_at TEXT,
+    fill_price REAL,
+    fill_return_pct REAL,
+    market_pct REAL,
     UNIQUE (source, run_id, market, symbol, pick_date)
 );
 CREATE INDEX IF NOT EXISTS idx_picks_source_run ON picks (source, run_id, market);
@@ -77,6 +81,11 @@ def connect(db_path: Path | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA)
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(picks)")}
+    for col in ("fill_price", "fill_return_pct", "market_pct"):  # databases made before these
+        if col not in have:
+            conn.execute(f"ALTER TABLE picks ADD COLUMN {col} REAL")
+    conn.commit()
     return conn
 
 
@@ -202,6 +211,15 @@ def record_live_picks(
 def open_live_picks(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         "SELECT * FROM picks WHERE source='live' AND status='open' ORDER BY pick_date, id"
+    )
+    return [dict(r) for r in rows]
+
+
+def live_picks_missing_fill(conn: sqlite3.Connection) -> list[dict]:
+    """Closed live picks without a next-open fill or market comparison yet."""
+    rows = conn.execute(
+        "SELECT * FROM picks WHERE source='live' AND status='closed' "
+        "AND (fill_price IS NULL OR market_pct IS NULL) ORDER BY pick_date, id"
     )
     return [dict(r) for r in rows]
 

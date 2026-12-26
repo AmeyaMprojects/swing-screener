@@ -361,9 +361,12 @@ def _run_tracker_command(args) -> None:
         if args.source == "backtest":
             title = f"Backtest run {picks[0]['run_id']}" if picks else "Backtest"
             note = ("Backtest uses today's index members — stocks that dropped out are "
-                    "missing, which flatters results.")
+                    "missing, which flatters results. Market = equal-weight average of "
+                    "the same stocks.")
         else:
-            title, note = "Live picks", "Run `swing track` first to bring open picks up to date."
+            title, note = "Live picks", (
+                "Run `swing track` first to bring open picks up to date. Market = the "
+                "matching index (price only, no dividends).")
         print_report(picks, cost_pct=args.cost_pct, title=title, note=note)
         if args.csv:
             export_csv(picks, args.csv)
@@ -414,8 +417,9 @@ def main():
     rp.add_argument("--source", choices=["backtest", "live"], default="backtest")
     rp.add_argument("-m", "--market", default=None)
     rp.add_argument("--run-id", type=int, default=None, help="Backtest run (default latest)")
-    rp.add_argument("--cost-pct", type=float, default=0.0,
-                    help="Round-trip cost %% subtracted from each trade (default 0)")
+    rp.add_argument("--cost-pct", type=float, default=None,
+                    help="Round-trip cost %% subtracted from each trade "
+                         "(default 0.25 India, 0.10 US)")
     rp.add_argument("--csv", default=None, help="Also write the picks to this CSV path")
 
     args = parser.parse_args()
