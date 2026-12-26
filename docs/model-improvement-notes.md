@@ -146,3 +146,68 @@ needs a cap on positions per day, which only works if the score ranks (point 4).
 4. Test a breakeven stop after T1 (and a trailing stop for time-outs).
 5. Add a per-day position cap with ranking.
 6. Don't judge live results until at least `TRACK_MIN_TRADES` (30) picks have closed.
+
+## Experiment: monthly momentum ranking (2026-12-26) — not adopted
+
+**Question:** would ranking stocks by past strength beat simply holding the market?
+
+**Result:** strong on the design years (2022–24), level with the market on the check
+years (2025–26). Not good enough to use.
+
+### Rules
+
+- Universe: today's Nifty 500 stocks passing `MIN_PRICE` and `MIN_AVG_VOLUME` on the
+  ranking date.
+- On the last trading day of each month, rank by strength and hold the top N in equal
+  weights. Buy and sell at the next day's open.
+- Cost: 0.25% × the share of the portfolio replaced each month.
+- Market = equal-weight average of all eligible stocks over the same days, no costs.
+- One-day moves above 50% are treated as bad data and ignored.
+- Eight variants were tried on 2022–24 only: 6-month gain, 12-month gain, the average
+  rank of both, and 6-month gain divided by volatility (each skipping the latest month),
+  with N = 20 or 50. All eight beat the market there, by 0.88% to 2.53% a month.
+- The variant with the highest t-statistic was locked, then run once on 2025–26:
+  **6-month gain skipping the latest month, top 50**.
+
+### Results
+
+| Per month, after costs | 2022–24 (design, 30 months) | 2025–26 (check, 23 months) |
+|---|---|---|
+| Top 50 by strength | +4.93% | +0.86% |
+| Average stock | +3.41% | +0.79% |
+| Ahead by | +1.52% (t = 2.7) | +0.06% (t = 0.1) |
+| Months ahead | 67% | 52% |
+
+Compounded over 2025–26, both made 16%. The strategy's worst drop was 13%.
+
+### Why +0.06% is not a pass
+
+The pass mark set beforehand was only "above zero" on the check years, so this
+technically clears it. That mark was too weak:
+
+- t = 0.1 cannot be told apart from luck.
+- At 0.5% cost the lead becomes −0.04% a month; at 1% it is −0.24%.
+- Without the best 2 of 23 months it is −0.40%.
+- The 50 weakest stocks did better, at +1.18% a month.
+- Using only the more heavily traded half of stocks, it is +0.78% (t = 1.6) on 2022–24
+  and −0.51% on 2025–26.
+
+As a filter on the screener's own picks it failed at the design stage: picks in the top
+10% by strength still trailed the market by 0.11% per trade (± 0.21), although the
+weakest half trailed by more (0.51%).
+
+### Survivorship
+
+In 2022–24 the average stock here made +3.41% a month; the real Nifty 500 index made
++1.79%. Equal weighting explains part of that gap, but stocks that left the index are
+missing, which can flatter any "buy past winners" rule. Treat the 2022–24 figures as
+inflated.
+
+### What to do next
+
+1. Do not tune this idea further on 2025–26. That period has now been used as its check.
+2. Get historical index membership, including delisted stocks, before testing new
+   rankings.
+3. Set a stricter pass mark next time: t of at least 2 on the check period as well, and
+   still ahead at double the costs.
+4. Keep the live tracker running. It is the only fully clean test.
