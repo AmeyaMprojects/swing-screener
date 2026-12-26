@@ -554,50 +554,102 @@ async function loadJournal() {
     }
 }
 
+function fmtMoney(value, cur) {
+    const sign = value < 0 ? "-" : value > 0 ? "+" : "";
+    const abs = Math.abs(value).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+    return `${sign}${cur}${abs}`;
+}
+
+function fmtR(r) {
+    return r === null || r === undefined ? "—" : `${r > 0 ? "+" : ""}${r.toFixed(2)}R`;
+}
+
+function pnlClass(v) {
+    return v > 0 ? "cell-target" : v < 0 ? "cell-sl" : "";
+}
+
+function rangeCell(t) {
+    // Stop at 0%, target at 100%: entry tick + dot for the latest price.
+    const span = t.target - t.stop_loss;
+    const pos = (price) => Math.min(100, Math.max(0, ((price - t.stop_loss) / span) * 100));
+    const labels = `
+        <div class="range-labels">
+            <span class="cell-sl">${t.stop_loss.toFixed(2)}</span>
+            <span class="cell-target">${t.target.toFixed(2)}</span>
+        </div>`;
+    if (t.ltp === null || span <= 0) return `<div class="range">${labels}</div>`;
+    const up = t.ltp >= t.entry_price;
+    const title = `${t.to_target_pct}% to target · ${t.to_stop_pct}% above stop · ` +
+        `best ${t.mfe_pct > 0 ? "+" : ""}${t.mfe_pct}% · worst ${t.mae_pct}%`;
+    return `
+        <div class="range" title="${title}">
+            <div class="range-track">
+                <span class="range-entry" style="left:${pos(t.entry_price)}%"></span>
+                <span class="range-now ${up ? "range-now--up" : "range-now--down"}" style="left:${pos(t.ltp)}%"></span>
+            </div>
+            ${labels}
+        </div>`;
+}
+
 function renderJournal(data) {
     const stats = data.stats;
+    const cur = (data.open[0] || data.closed[0] || {}).currency || currentCurrency;
     document.getElementById("jStatOpen").textContent = stats.open_count;
     document.getElementById("jStatClosed").textContent = stats.closed_count;
     document.getElementById("jStatWinRate").textContent =
         stats.win_rate === null ? "—" : `${stats.win_rate}%`;
     document.getElementById("jStatTotalPnl").textContent =
-        stats.closed_count ? `${currentCurrency}${stats.total_pnl}` : "—";
-    document.getElementById("jStatAvgPnl").textContent =
-        stats.closed_count ? `${currentCurrency}${stats.avg_pnl}` : "—";
+        stats.closed_count ? fmtMoney(stats.total_pnl, cur) : "—";
+    document.getElementById("jStatOpenPnl").textContent =
+        stats.open_count ? fmtMoney(stats.unrealized_pnl, cur) : "—";
+    document.getElementById("jStatAvgR").textContent = fmtR(stats.avg_r);
 
     const openBody = document.getElementById("openTradesBody");
     if (data.open.length === 0) {
-        openBody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--color-muted)">No open positions.</td></tr>`;
+        openBody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--color-muted)">No open positions.</td></tr>`;
     } else {
-        openBody.innerHTML = data.open.map((t) => `
+        openBody.innerHTML = data.open.map((t) => {
+            const hasPrice = t.ltp !== null;
+            return `
             <tr>
                 <td><span class="cell-symbol">${t.symbol}</span></td>
                 <td>${t.entry_date}</td>
+                <td style="text-align:center">${t.held_days ?? "—"}</td>
                 <td style="text-align:right">${t.currency}${t.entry_price.toFixed(2)}</td>
-                <td style="text-align:right" class="cell-sl">${t.currency}${t.stop_loss.toFixed(2)}</td>
-                <td style="text-align:right" class="cell-target">${t.currency}${t.target.toFixed(2)}</td>
+                <td style="text-align:right">
+                    ${hasPrice ? `${t.currency}${t.ltp.toFixed(2)}<span class="cell-sub">${t.ltp_date}</span>` : "—"}
+                </td>
+                <td style="text-align:right" class="${hasPrice ? pnlClass(t.unrealized_pnl) : ""}">
+                    ${hasPrice ? `${fmtMoney(t.unrealized_pnl, t.currency)}<span class="cell-sub">${t.return_pct > 0 ? "+" : ""}${t.return_pct}% · ${fmtR(t.r_multiple)}</span>` : "—"}
+                </td>
+                <td>${rangeCell(t)}</td>
                 <td style="text-align:center">${t.quantity}</td>
                 <td style="text-align:center">${t.score_at_entry ?? "—"}</td>
                 <td style="text-align:center">
                     <button class="btn-outline btn-outline--sm" onclick="openCloseTradeDialog(${t.id}, '${t.symbol}')">Close</button>
                 </td>
-            </tr>`).join("");
+            </tr>`;
+        }).join("");
     }
 
     const closedBody = document.getElementById("closedTradesBody");
     if (data.closed.length === 0) {
-        closedBody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:32px;color:var(--color-muted)">No closed trades yet.</td></tr>`;
+        closedBody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--color-muted)">No closed trades yet.</td></tr>`;
     } else {
         closedBody.innerHTML = data.closed.map((t) => `
             <tr>
                 <td><span class="cell-symbol">${t.symbol}</span></td>
                 <td>${t.entry_date}</td>
                 <td>${t.exit_date ?? "—"}</td>
+                <td style="text-align:center">${t.held_days ?? "—"}</td>
                 <td style="text-align:right">${t.currency}${t.entry_price.toFixed(2)}</td>
                 <td style="text-align:right">${t.currency}${t.exit_price.toFixed(2)}</td>
                 <td style="text-align:center">${t.quantity}</td>
                 <td style="text-align:center">${t.exit_reason ?? "—"}</td>
-                <td style="text-align:right" class="${t.pnl >= 0 ? "cell-target" : "cell-sl"}">${t.currency}${t.pnl}</td>
+                <td style="text-align:right" class="${pnlClass(t.r_multiple)}">${fmtR(t.r_multiple)}</td>
+                <td style="text-align:right" class="${pnlClass(t.pnl)}">
+                    ${fmtMoney(t.pnl, t.currency)}<span class="cell-sub">${t.return_pct > 0 ? "+" : ""}${t.return_pct}%</span>
+                </td>
             </tr>`).join("");
     }
 }

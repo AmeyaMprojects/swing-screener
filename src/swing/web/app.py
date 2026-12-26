@@ -23,6 +23,8 @@ from swing.data.cache import (
 from swing.data.fetcher import fetch_ohlcv
 from swing.config import MIN_PRICE, MIN_PRICE_US, SCAN_CACHE_TTL_MINUTES, WARMUP_DAYS
 from swing import journal
+from swing.tracker.engine import bar_date
+from swing.tracker.store import record_live_picks
 from swing.data.nifty_indices import (
     get_nifty100_stocks,
     get_nifty200_stocks,
@@ -140,6 +142,7 @@ def _run_and_save_scan(market: str, max_stocks: int | None) -> dict:
             {
                 "symbol": symbol,
                 "yf_ticker": ticker,
+                "pick_date": bar_date(df.index[-1]),
                 "company": stock_info["company"],
                 "industry": stock_info["industry"],
                 "score": score_result["total"],
@@ -157,6 +160,14 @@ def _run_and_save_scan(market: str, max_stocks: int | None) -> dict:
 
     # Build response and cache it
     currency = "$" if market in US_MARKETS else "₹"
+
+    # Record picks for the outcome tracker. Skipped on Lambda (its /tmp and home dir
+    # are ephemeral); a recording failure must never break the scan.
+    if not ON_LAMBDA:
+        try:
+            record_live_picks(candidates, market, currency)
+        except Exception as exc:
+            log.warning("Could not record picks for tracker: %s", exc)
     response_data = {
         "candidates": candidates,
         "stats": stats,

@@ -1,5 +1,6 @@
 """Configuration constants for the swing trading screener."""
 
+import os
 from pathlib import Path
 
 # ──────────────────────────── Paths ────────────────────────────
@@ -12,7 +13,6 @@ _PKG_DATA = Path(__file__).resolve().parent / "data"
 _CACHE_DIR = Path("/tmp") / "swing"
 
 DB_PATH = _CACHE_DIR / "cache.db"
-TRADES_DB_PATH = _CACHE_DIR / "trades.db"  # separate file — never touched by clear_old_cache()
 FALLBACK_CSV = _PKG_DATA / "nifty500_fallback.csv"
 NIFTY50_FALLBACK_CSV = _PKG_DATA / "nifty50_fallback.csv"
 NIFTY100_FALLBACK_CSV = _PKG_DATA / "nifty100_fallback.csv"
@@ -73,6 +73,27 @@ SCORE_WEIGHTS = {
     "trend": 0.15,
     "rsi": 0.15,
 }
+
+# ──────────────────────────── Trade Outcome Tracker ────────────
+# Durable user data — NOT /tmp (macOS clears it on reboot). expanduser never raises,
+# so importing config stays safe on Lambda (where the tracker doesn't record anyway).
+TRACKER_DATA_DIR = Path(os.environ.get("SWING_DATA_DIR") or os.path.expanduser("~/.swing"))
+TRACKER_DB_PATH = TRACKER_DATA_DIR / "tracker.db"
+BACKTEST_CACHE_DIR = TRACKER_DATA_DIR / "bt_cache"
+TRACK_MAX_HOLD_DAYS = 20       # time-out: exit at close after this many trading days
+TRACK_NOTIONAL = {"₹": 100_000, "$": 1_000}  # money P&L per trade, by currency
+TRACK_COST_PCT = {"₹": 0.25, "$": 0.10}  # assumed round-trip cost %, by currency
+TRACK_MIN_TRADES = 30          # min closed trades before a score threshold counts
+TRACK_MAX_ENTRY_GAP = 0.10     # entry-day close may differ this much from the entry before we distrust the bars
+
+# Trade journal: durable, next to the tracker DB. On Lambda only /tmp is writable,
+# so the journal stays there (per-container, not durable — local use is the supported path).
+LEGACY_TRADES_DB_PATH = _CACHE_DIR / "trades.db"  # where the journal used to live
+TRADES_DB_PATH = (
+    LEGACY_TRADES_DB_PATH
+    if "AWS_LAMBDA_FUNCTION_NAME" in os.environ
+    else TRACKER_DATA_DIR / "trades.db"
+)
 
 # ──────────────────────────── Web ──────────────────────────────
 WEB_HOST = "0.0.0.0"

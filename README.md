@@ -96,6 +96,29 @@ uv run swing -m [target_index]
 uv run swing -n [integer_limit]
 ```
 
+**Trade Outcome Tracker**
+Follows every pick at its listed entry until it hits T2, the stop, or a 20-day time-out, then reports P&L by dashboard score, so you can see above which score picks are profitable. Data lives in `~/.swing/tracker.db` (override with `SWING_DATA_DIR`).
+```bash
+# Replay the screener on every past day and track each pick
+uv run swing backtest -m nifty_500 --years 5
+
+# P&L by score threshold (latest backtest run); change costs with --cost-pct
+uv run swing report
+
+# Live: every CLI / local web scan records its picks; update and report them
+uv run swing track
+uv run swing report --source live
+```
+The report assumes you buy at the next day's open (scans run after the close) and pay a round-trip cost (0.25% India, 0.10% US). "vs market" is the net return minus the market over the same days: the equal-weight average of the tested stocks for a backtest, the matching index for live picks. A score threshold only passes if it both makes money and beats the market.
+
+Daily automatic run: `scripts/daily_track.sh` runs the `nifty_500` scan, `swing track`, then `swing journal`, logging to `~/.swing/daily.log`; it skips itself during NSE hours so entries are closing prices. On macOS a LaunchAgent (`~/Library/LaunchAgents/com.swing.daily-track.plist`) starts it on weekdays at 16:00 IST.
+
+**Trade Journal**
+Log the trades you actually take with "Log trade" on the dashboard. They are stored in `~/.swing/trades.db` (survives reboots; override with `SWING_DATA_DIR`). Open trades are marked to the latest close (P&L, R, days held, distance to target and stop) and auto-close on the day they hit target or stop.
+```bash
+uv run swing journal
+```
+
 ---
 
 ## Configuration Parameterization
